@@ -1,4 +1,3 @@
-# filepath: /home/dmbrmv/Development/MeteoSources/src/models/gr4j_optimized.py
 """GR4J rainfall-runoff model implementation.
 
 This module implements the GR4J (modèle du Génie Rural à 4 paramètres Journalier)
@@ -24,7 +23,7 @@ def simulation(data: pd.DataFrame, params: list[float]) -> np.ndarray:
             - [0] 'x1': production store capacity [mm], range [0, 1500]
             - [1] 'x2': intercatchment exchange coefficient [mm/day], range [-10, 5]
             - [2] 'x3': routing store capacity [mm], range [1, 500]
-            - [3] 'x4': time constant of unit hydrograph [day], range [0.5, 4.0]
+            - [3] 'x4': positive time constant of unit hydrograph [day]
             - [4] 'ctg': snow thermal state coefficient, range [0, 1]
             - [5] 'kf': melting rate coefficient, range [1, 10]
             - [6] 'tt': temperature threshold, range [-1.5, 2.5]
@@ -45,8 +44,10 @@ def simulation(data: pd.DataFrame, params: list[float]) -> np.ndarray:
     # Get potential evapotranspiration
     evap = data["pet_mm_day"].values
 
-    # Parameter for unit hydrograph length
-    nh = 20
+    # Retain historical padding, but never truncate the S-curve support.
+    if not np.isfinite(x4) or x4 <= 0:
+        raise ValueError("GR4J x4 must be finite and positive")
+    nh = max(20, int(np.ceil(x4)))
 
     # Initialize model states
     # Store states: [production_store, routing_store]

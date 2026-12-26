@@ -29,6 +29,8 @@ def simulation(
         0.05,
         0.1,
     ),
+    *,
+    routing: str = "legacy_butterworth",
 ) -> np.ndarray:
     """Run HBV rainfall-runoff simulation with snow module.
 
@@ -42,7 +44,7 @@ def simulation(
             [4] k1: recession coefficient (upper GW) [0.01, 0.4]
             [5] k2: recession coefficient (lower GW) [0.001, 0.15]
             [6] lp: evaporation threshold (SM/FC) [0.3, 1]
-            [7] maxbas: Butterworth filter order [1, 7]
+            [7] maxbas: legacy filter order or triangular duration (days) [1, 7]
             [8] perc: percolation rate (mm/day) [0, 3]
             [9] uzl: threshold for surface runoff (mm) [0, 500]
             [10] pcorr: precipitation correction factor [0.5, 2]
@@ -51,6 +53,9 @@ def simulation(
             [13] sfcf: snowfall correction factor [0.4, 1]
             [14] cfr: refreezing coefficient [0, 0.1]
             [15] cwh: water holding capacity in snow [0, 0.2]
+        routing: "legacy_butterworth" reproduces historical calibrations;
+            "triangular" uses a nonnegative, unit-mass hydrograph. Parameters
+            calibrated with the legacy filter require recalibration for this mode.
 
     Returns:
         Array of simulated runoff (mm/day).
@@ -155,7 +160,7 @@ def simulation(
         )
 
     # Apply routing (scale effect)
-    q_sim = _apply_routing(q_sim, maxbas)
+    q_sim = _apply_routing(q_sim, maxbas, routing=routing)
 
     return q_sim
 
@@ -322,16 +327,40 @@ def _groundwater_routine(
     return suz, slz, q_total
 
 
-def _apply_routing(q_sim: np.ndarray, maxbas: float) -> np.ndarray:
-    """Apply Butterworth filter for routing (scale effect).
+def _triangular_weights(maxbas: float) -> np.ndarray:
+    """Integrate the unit-area symmetric triangle over daily bins [k, k+1].
+
+    MAXBAS is its duration in days (Bergström, 1992, Fig. 4). The continuous
+    parameter is discretized by integration, not rounding the duration.
+    """
+    if not np.isfinite(maxbas) or maxbas < 1:
+        raise ValueError("Triangular MAXBAS must be finite and at least one day")
+    t = np.minimum(np.arange(int(np.ceil(maxbas)) + 1) / maxbas, 1.0)
+    cdf = np.where(t <= 0.5, 2.0 * t**2, 1.0 - 2.0 * (1.0 - t)**2)
+    return np.diff(cdf)
+
+
+def _apply_routing(
+    q_sim: np.ndarray, maxbas: float, *, routing: str = "legacy_butterworth"
+) -> np.ndarray:
+    """Route generated runoff with explicit historical or conservative semantics.
 
     Args:
         q_sim: Simulated runoff array.
-        maxbas: Butterworth filter order (1-7).
+        maxbas: Legacy filter order or triangular duration in days.
+        routing: "legacy_butterworth" or "triangular".
 
     Returns:
-        Smoothed runoff array.
+        Runoff on the input dates. For triangular routing, the convolution tail
+        after the final date is remaining routing storage, not a loss of water.
+        Initial routing storage is zero in both modes.
     """
+    if routing == "triangular":
+        weights = _triangular_weights(maxbas)
+        return np.convolve(q_sim, weights, mode="full")[: len(q_sim)]
+    if routing != "legacy_butterworth":
+        raise ValueError(f"Unknown HBV routing mode: {routing}")
+
     maxbas_int = int(maxbas)
     if maxbas_int <= 1:
         return q_sim
@@ -361,7 +390,7 @@ def bounds() -> tuple[tuple[float, float], ...]:
         (0.01, 0.4),  # k1 - recession coefficient (upper GW)
         (0.001, 0.15),  # k2 - recession coefficient (lower GW)
         (0.3, 1.0),  # lp - evaporation threshold (SM/FC)
-        (1.0, 7.0),  # maxbas - Butterworth filter order
+        (1.0, 7.0),  # maxbas - legacy order or triangular duration [day]
         (0.0, 3.0),  # perc - percolation rate (mm/day)
         (0.0, 500.0),  # uzl - threshold for surface runoff (mm)
         (0.5, 2.0),  # pcorr - precipitation correction factor

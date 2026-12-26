@@ -29,7 +29,7 @@ logger = setup_logger("hydrological_signatures", log_file="logs/hydrological.log
 # ============================================================================
 
 # Minimum observed value threshold for percentage error calculation (mm/day)
-# Below this threshold, switch to absolute error to avoid division instability
+# Below this threshold, percentage error is undefined; report absolute error separately.
 EPSILON_MEAN_FLOW = 0.01  # 0.01 mm/day (essentially zero flow)
 EPSILON_BFI = 0.001  # 0.001 BFI units (index is dimensionless 0-1)
 EPSILON_Q5 = 0.1  # 0.1 mm/day (high flow minimum threshold)
@@ -89,7 +89,7 @@ def calculate_signature_errors(
     obs_q95: float,
     sim_q95: float,
 ) -> dict[str, float]:
-    """Calculate safe percentage errors for all hydrological signatures.
+    """Calculate unit-safe errors for all hydrological signatures.
 
     This function replaces the unsafe inline calculations in c3_BlindMetrics.ipynb
     with robust error handling for near-zero observed values.
@@ -105,12 +105,12 @@ def calculate_signature_errors(
         sim_q95: Simulated Q95 - low flow exceeded 95% of time (mm/day)
 
     Returns:
-        Dictionary with signed percentage errors (%) for each signature:
+        Dictionary with signed percentage errors (%) and absolute errors:
             - mean_error_pct: Mean flow error
             - bfi_error_pct: Base flow index error
             - q5_error_pct: High flow error
             - q95_error_pct: Low flow error
-            - q95_abs_error: Absolute error for Q95 (fallback when near-zero)
+            - *_abs_error: Absolute errors in the native units of each signature
 
     Example:
         >>> errors = calculate_signature_errors(
@@ -130,13 +130,24 @@ def calculate_signature_errors(
     """
     return {
         "mean_error_pct": safe_percentage_error(
-            obs_mean, sim_mean, epsilon=EPSILON_MEAN_FLOW
+            obs_mean,
+            sim_mean,
+            epsilon=EPSILON_MEAN_FLOW,
+            absolute_error_fallback=False,
         ),
-        "bfi_error_pct": safe_percentage_error(obs_bfi, sim_bfi, epsilon=EPSILON_BFI),
-        "q5_error_pct": safe_percentage_error(obs_q5, sim_q5, epsilon=EPSILON_Q5),
-        "q95_error_pct": safe_percentage_error(obs_q95, sim_q95, epsilon=EPSILON_Q95),
-        # Always provide absolute error for Q95 (useful for ephemeral rivers)
-        "q95_abs_error": float(sim_q95 - obs_q95) if not np.isnan(obs_q95) else np.nan,
+        "bfi_error_pct": safe_percentage_error(
+            obs_bfi, sim_bfi, epsilon=EPSILON_BFI, absolute_error_fallback=False
+        ),
+        "q5_error_pct": safe_percentage_error(
+            obs_q5, sim_q5, epsilon=EPSILON_Q5, absolute_error_fallback=False
+        ),
+        "q95_error_pct": safe_percentage_error(
+            obs_q95, sim_q95, epsilon=EPSILON_Q95, absolute_error_fallback=False
+        ),
+        "mean_abs_error": float(abs(sim_mean - obs_mean)),
+        "bfi_abs_error": float(abs(sim_bfi - obs_bfi)),
+        "q5_abs_error": float(abs(sim_q5 - obs_q5)),
+        "q95_abs_error": float(abs(sim_q95 - obs_q95)) if not np.isnan(obs_q95) else np.nan,
     }
 
 
