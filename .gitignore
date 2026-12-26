@@ -102,7 +102,7 @@ mlruns/
 .neptune/
 
 # Data directories
-data/**
+data
 data/raw/
 data/processed/
 data/external/
@@ -177,3 +177,10 @@ AGENTS.md
 res/# pixi environments
 .pixi/*
 !.pixi/config.toml
+
+# Local manuscripts and editorial files
+*.docx
+*.docm
+*.dotx
+/text
+/THESIS_CONTEXT.md
