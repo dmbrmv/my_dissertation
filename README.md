@@ -6,9 +6,10 @@ The study compares HBV, GR4J, random forests and long short-term memory (LSTM) n
 
 | Experiment | Gauges | What is compared |
 | --- | ---: | --- |
-| [Model comparison](notebooks/c2_ChapterTwo.ipynb) | 991 | Daily discharge from four models at the same gauges |
+| [Model comparison](notebooks/c2_CommonTest_2017_2020.ipynb) | 991 | Daily discharge from four models at the same gauges |
 | [Spatial transfer](scripts/compare_discharge_quality.py) | 303 | Regional LSTM predictions at gauges held out of training |
 | [Observation checks](src/timeseries_stats/discharge_quality.py) | 1,294 | Each annual hydrograph against other complete years at that gauge |
+| [Snow reconstruction](notebooks/c3_MSWEP_2017_2020.ipynb) | 991 | Held-out errors with and without LSTM states |
 
 The observation record covers **2008–2020**. The model comparison uses **2017–2020**. The archived test period ends on 30 December 2020. Individual notebooks also contain earlier experiments with different samples and dates.
 
@@ -27,16 +28,40 @@ python -m pytest -q tests/test_discharge_quality.py tests/test_discharge_compari
 
 These tests run without the research data. The full geospatial workflow uses the [Pixi environment](pixi.toml) and the [lock file](pixi.lock) for Linux x86-64 and Apple Silicon. Use a Pixi release that reads lock format 7.
 
+Run `pixi run --frozen python -m pytest -q tests` for the full research test suite. The empirical grouping test needs the Chapter 1 tables and skips when they are absent.
+
+## Reproduce the chapter analyses
+
+Use the five notebooks below in order. The first three rebuild the catchment groups. The other two evaluate archived calculations without retraining the models. The research archive is stored separately. Set `PHD_DATA` to its absolute path or make it available as `data/` in the repository root.
+
+1. **Catchment groups.** Run [landscape](notebooks/c1_0_GeoClustering.ipynb), [flow regime](notebooks/c1_1_HydroClustering.ipynb) and [joint classification](notebooks/c1_2_HybridClustering.ipynb). The 996 gauges define 18 groups. The model comparison retains the original group of each of its 991 gauges.
+2. **Streamflow.** [The common test](notebooks/c2_CommonTest_2017_2020.ipynb) recomputes MSWEP NSE from daily pairs, compares four precipitation sources and matches annual grades to model scores. It also checks the separate 303-gauge transfer sample. The ERA5-Land run for the regional network uses the weather series used in training (`compatible_e5l.parquet`). The transfer experiment uses epoch 11.
+3. **Snow.** [The MSWEP analysis](notebooks/c3_MSWEP_2017_2020.ipynb) selects components on 2017–2018 correlations. It checks the same components in 2019–2020 and recomputes snow errors from daily regression predictions.
+
+<details>
+<summary><strong>Notebook inputs and output locations</strong></summary>
+
+| Variable | Default | Contents |
+| --- | --- | --- |
+| `CAMELS_RU_RELEASE` | `$PHD_DATA/CAMELS_RU_v1.0` | CAMELS-RU attributes, discharge and forcing files |
+| `QUALITY_DIR` | `$PHD_DATA/derived/discharge_quality_six` | Annual A–C grades from the assessment below |
+| `CHAPTER1_OUT` | `outputs/chapter_one` in the repository | Generated tables, figures and input checksums. Choose a fresh directory to keep earlier runs. |
+| `C3_OUT` | `$PHD_DATA/derived/chapter3_mswep_2017_2020/run_272686d0/Chapter_3_MSWEP_2017-2020_results` | `targets.npz`, correlation profiles and summaries under `corr/`, predictions and network metrics under `decoder/` |
+
+Chapter 1 also uses the gauge and basemap files under `$PHD_DATA/geometry`. Chapter 2 reads both scores and daily predictions under `$PHD_DATA/derived/common_test_2017_2020/{main991,all303_available_pairs}`. Open the notebooks with a Python kernel from the project environment. Use the same environment variables throughout.
+
+</details>
+
 ## Find the research code
 
 | Task | Entry points |
 | --- | --- |
-| Group catchments by physical attributes and flow regime | [Landscape](notebooks/c1_0_GeoClustering.ipynb) · [Flow regime](notebooks/c1_1_HydroClustering.ipynb) · [Joint groups](notebooks/c1_2_HybridClustering.ipynb) |
+| Group catchments by physical attributes and flow regime | [Catchment attributes](src/constants/features.py) · [Clustering](src/analytics/clustering.py) |
 | Inspect the conceptual models | [HBV](src/models/hbv/hbv.py) · [GR4J](src/models/gr4j/model.py) · [CemaNeige](src/models/gr4j/cema_neige.py) |
 | Explore random forests | [Gauge-specific](src/models/rfr/) · [Regional](src/models/rfr_spatial/) |
 | Explore LSTM training and predictions | [Training](scripts/lstm_train_simple.py) · [Predictions](scripts/predict/) · [NeuralHydrology configurations](archive/neural_forecast/launch_configs/) |
-| Evaluate discharge and hydrological signatures | [Flow statistics](src/hydro/) · [Metrics](src/timeseries_stats/metrics.py) · [Test periods](notebooks/c2_TestPeriodEvaluations.ipynb) |
-| Interpret LSTM states | [Analysis notebook](notebooks/c3_LSTMStates_v2.ipynb) · [Plotting functions](src/plots/lstm_states.py) |
+| Evaluate discharge and hydrological signatures | [Flow statistics](src/hydro/) · [Metrics](src/timeseries_stats/metrics.py) · [Signature errors](src/timeseries_stats/hydrological_signatures.py) |
+| Interpret LSTM states | [Held-out correlations and snow errors](src/analytics/lstm_holdout.py) · [Plotting functions](src/plots/lstm_states.py) |
 | Revisit earlier processing steps | [Catchment delineation](archive/data_builders/) · [Meteorological grids](archive/meteo_grids_parser/) · [HydroATLAS](archive/hydroatlas_parser/) |
 
 The [archive](archive/) preserves earlier workflows and configurations. Training scripts can require additional packages, including Optuna, PyTorch and [NeuralHydrology](https://github.com/neuralhydrology/neuralhydrology).
@@ -89,6 +114,7 @@ pixi run --frozen python -m scripts.compare_discharge_quality \
   --output "$run_dir/scores"
 pixi run --frozen python -m scripts.plot_discharge_quality \
   --data "$PHD_DATA" --input "$run_dir/grades" --output "$run_dir/maps"
+export QUALITY_DIR="$PWD/$run_dir/grades"
 ```
 
 The `grades` directory contains the annual grades and each gauge’s most frequent grade. The `scores` directory contains annual and four-year NSE by gauge. The `maps` directory contains PNG and PDF figures for both samples.
