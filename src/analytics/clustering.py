@@ -20,6 +20,7 @@ from sklearn.metrics import (
     silhouette_samples,
     silhouette_score,
 )
+from sklearn.preprocessing import StandardScaler
 
 from src.utils.logger import setup_logger
 
@@ -50,7 +51,19 @@ def perform_hierarchical_clustering(
     Example:
         >>> labels, Z = perform_hierarchical_clustering(geo_scaled, n_clusters=9)
     """
-    values = data.values if isinstance(data, pd.DataFrame) else data
+    values = data.values if isinstance(data, pd.DataFrame) else np.asarray(data)
+    if values.ndim != 2 or len(values) < 3:
+        msg = "Clustering data must be a two-dimensional matrix with at least 3 rows"
+        raise ValueError(msg)
+    if not np.isfinite(values).all():
+        msg = "Clustering data contain missing or non-finite values"
+        raise ValueError(msg)
+    if not 2 <= n_clusters < len(values):
+        msg = f"n_clusters must be between 2 and {len(values) - 1}"
+        raise ValueError(msg)
+    if method == "ward" and metric != "euclidean":
+        msg = "Ward linkage is defined only for Euclidean distances"
+        raise ValueError(msg)
     linkage_matrix = linkage(values, method=method, metric=metric)
     labels = fcluster(linkage_matrix, t=n_clusters, criterion="maxclust")
 
@@ -62,6 +75,69 @@ def perform_hierarchical_clustering(
     )
 
     return labels, linkage_matrix
+
+
+def prepare_landscape_features(
+    data: pd.DataFrame,
+    features: list[str],
+    log1p_features: list[str],
+) -> pd.DataFrame:
+    """Select, transform, and standardize landscape attributes for Ward linkage."""
+    missing = [feature for feature in features if feature not in data]
+    if missing:
+        msg = f"Missing landscape features: {', '.join(missing)}"
+        raise KeyError(msg)
+
+    selected = data.loc[:, features].apply(pd.to_numeric, errors="raise").copy()
+    values = selected.to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        msg = "Landscape features contain missing or non-finite values"
+        raise ValueError(msg)
+
+    transformed = selected.astype(float)
+    for feature in log1p_features:
+        if feature not in transformed:
+            continue
+        if (transformed[feature] < 0).any():
+            msg = f"log1p feature '{feature}' contains negative values"
+            raise ValueError(msg)
+        transformed[feature] = np.log1p(transformed[feature])
+
+    scaled = StandardScaler().fit_transform(transformed)
+    return pd.DataFrame(scaled, index=data.index, columns=features)
+
+
+def relabel_clusters_by_medoid(
+    data: pd.DataFrame | np.ndarray,
+    labels: np.ndarray,
+) -> np.ndarray:
+    """Relabel clusters by the identifier of the member nearest each centroid."""
+    values = data.to_numpy() if isinstance(data, pd.DataFrame) else np.asarray(data)
+    index = data.index if isinstance(data, pd.DataFrame) else pd.RangeIndex(len(values))
+    labels = np.asarray(labels)
+    if len(values) != len(labels):
+        msg = "Data rows and cluster labels must have the same length"
+        raise ValueError(msg)
+
+    representatives: list[tuple[tuple[int, int | str], int]] = []
+    for cluster_id in np.unique(labels):
+        positions = np.flatnonzero(labels == cluster_id)
+        centroid = values[positions].mean(axis=0)
+        distances = np.linalg.norm(values[positions] - centroid, axis=1)
+        candidates = positions[np.isclose(distances, distances.min())]
+        representative = min(candidates, key=lambda pos: _identifier_sort_key(index[pos]))
+        representatives.append((_identifier_sort_key(index[representative]), int(cluster_id)))
+
+    mapping = {
+        old_label: new_label
+        for new_label, (_, old_label) in enumerate(sorted(representatives), start=1)
+    }
+    return np.array([mapping[int(label)] for label in labels], dtype=int)
+
+
+def _identifier_sort_key(value: object) -> tuple[int, int | str]:
+    text = str(value)
+    return (0, int(text)) if text.isdigit() else (1, text)
 
 
 def calculate_cluster_validation(

@@ -140,3 +140,39 @@ STANDARD_FEATURES = [
     "ws_area",
     "ele_mt_uav",
 ]
+
+# Static catchment attributes used by the Chapter 2 models.  Chapter 1 uses
+# the same contract so that its landscape classes can stratify model results.
+LANDSCAPE_FEATURES = [
+    "for_pc_sse",
+    "crp_pc_sse",
+    "inu_pc_ult",
+    "ire_pc_sse",
+    "lka_pc_use",
+    "prm_pc_sse",
+    "pst_pc_sse",
+    "cly_pc_sav",
+    "slt_pc_sav",
+    "snd_pc_sav",
+    "kar_pc_sse",
+    "urb_pc_sse",
+    "gwt_cm_sav",
+    "lkv_mc_usu",
+    "rev_mc_usu",
+    "ws_area",
+    "ele_mt_sav",
+]
+
+# Sensitivity analysis only: slope and channel gradient are not Chapter 2 inputs.
+FULL_LANDSCAPE_FEATURES = [*LANDSCAPE_FEATURES, "slp_dg_sav", "sgr_dk_sav"]
+
+LOG1P_LANDSCAPE_FEATURES = [
+    "inu_pc_ult",
+    "ire_pc_sse",
+    "lka_pc_use",
+    "urb_pc_sse",
+    "gwt_cm_sav",
+    "lkv_mc_usu",
+    "rev_mc_usu",
+    "ws_area",
+]
