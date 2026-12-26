@@ -8,6 +8,7 @@ version = "0.1.0"
 [tasks]
 # Starts the marimo editor
 edit = "marimo edit"
+test = "python -m pytest -q tests"
 # Presentation mode (for your advisor/defense)
 present = "marimo run my"
 # Export a notebook to static HTML for GitHub Pages (run with: pixi run export <notebook.py>)
@@ -17,6 +18,7 @@ export = "python scripts/export_notebook.py"
 dissertation = { path = ".", editable = true }
 
 [dependencies]
+python = "3.12.*"
 gdal = ">=3.12.1,<4"
 pysheds = ">=0.5,<0.6"
 numpy = "1.26.4.*"
@@ -53,4 +55,14 @@ bottleneck = ">=1.6.0,<2"
 h5netcdf = ">=1.8.1,<2"
 cfgrib = ">=0.9.15.1,<0.10"
 pymannkendall = ">=1.4.3,<2"
+
+[target.osx-arm64.dependencies]
+jupyterlab = ">=4.5,<5"
+
+[target.osx-arm64.tasks]
+lab = "jupyter lab --notebook-dir=notebooks"
+
+[target.linux-64.dependencies]
 pip = ">=26.2.1,<27"
+optuna = ">=5.1.0,<6"
+cmaes = ">=0.13.1,<0.14"
