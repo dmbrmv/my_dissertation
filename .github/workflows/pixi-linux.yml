@@ -1,0 +1,45 @@
+name: Pixi · Linux
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pixi.toml
+      - pixi.lock
+      - pyproject.toml
+      - .github/workflows/pixi-linux.yml
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install Pixi 0.70.2
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o pixi.tar.gz https://github.com/prefix-dev/pixi/releases/download/v0.70.2/pixi-x86_64-unknown-linux-musl.tar.gz
+          echo "9d0d72fc1fa1a8f87bfde943cf25d3575cb352cb516795d4dab21898bd98adea  pixi.tar.gz" | sha256sum --check
+          mkdir pixi-bin
+          tar -xzf pixi.tar.gz -C pixi-bin pixi
+          echo "$RUNNER_TEMP/pixi-bin" >> "$GITHUB_PATH"
+
+      - name: Install the locked environment
+        run: pixi install --locked
+
+      - name: Test the research code without the data archive
+        run: |
+          pixi run --frozen test
+          pixi run --frozen python -c "import optuna, cmaes"
+          pixi run --frozen python -m scripts.assess_discharge_quality --help
+          pixi run --frozen python -m scripts.compare_discharge_quality --help
+          pixi run --frozen python -m scripts.plot_discharge_quality --help
+          git diff --exit-code HEAD -- pixi.toml pixi.lock

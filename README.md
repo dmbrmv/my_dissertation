@@ -26,9 +26,25 @@ python -m pip install numpy==1.26.4 pandas==2.3.3 pytest==9.0.2
 python -m pytest -q tests/test_discharge_quality.py tests/test_discharge_comparison.py
 ```
 
-These tests run without the research data. The full geospatial workflow uses the [Pixi environment](pixi.toml) and the [lock file](pixi.lock) for Linux x86-64 and Apple Silicon. Use a Pixi release that reads lock format 7.
+## Install the research environment
 
-Run `pixi run --frozen python -m pytest -q tests` for the full research test suite. The empirical grouping test needs the Chapter 1 tables and skips when they are absent.
+The [Pixi manifest](pixi.toml) and [shared lock file](pixi.lock) cover Apple Silicon (`osx-arm64`) and x86-64 Linux (`linux-64`). Run these commands from the repository root on either machine.
+
+```bash
+pixi install --locked
+pixi run --frozen test
+```
+
+The tests use synthetic inputs. One integration test also checks the Chapter 1 tables when available. [Linux CI](https://github.com/dmbrmv/my_dissertation/actions/workflows/pixi-linux.yml) runs the tests and checks the three assessment commands when the environment changes.
+
+| Platform | Pixi version used | Additional tools |
+| --- | --- | --- |
+| Apple Silicon | 0.63.2 | Start JupyterLab with `pixi run --frozen lab` |
+| Linux x86-64 | 0.70.2 | IPython kernel, pip, Optuna and CMA-ES for calibration |
+
+Both platforms use Python 3.12, NumPy 1.26.4 and pandas 2.3.3. The shared lock uses format 6 so Pixi 0.63.2 can read it. Pixi 0.70.2 may suggest an upgrade. Use `--locked` for installation and `--frozen` for ordinary runs. Running `pixi lock` or `pixi lock --check` with 0.70.2 can rewrite the file in format 7.
+
+The five notebooks run without the neural network training stack. Training a network additionally requires PyTorch and NeuralHydrology.
 
 ## Reproduce the chapter analyses
 
@@ -64,7 +80,7 @@ Chapter 1 also uses the gauge and basemap files under `$PHD_DATA/geometry`. Chap
 | Interpret LSTM states | [Held-out correlations and snow errors](src/analytics/lstm_holdout.py) · [Plotting functions](src/plots/lstm_states.py) |
 | Revisit earlier processing steps | [Catchment delineation](archive/data_builders/) · [Meteorological grids](archive/meteo_grids_parser/) · [HydroATLAS](archive/hydroatlas_parser/) |
 
-The [archive](archive/) preserves earlier workflows and configurations. Training scripts can require additional packages, including Optuna, PyTorch and [NeuralHydrology](https://github.com/neuralhydrology/neuralhydrology).
+The [archive](archive/) preserves earlier workflows and configurations. Neural network training uses [NeuralHydrology](https://github.com/neuralhydrology/neuralhydrology).
 
 ## Compare observed hydrographs with model performance
 
