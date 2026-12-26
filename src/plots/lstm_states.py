@@ -19,33 +19,33 @@ from src.analytics.static_analysis import get_cluster_colors
 from src.plots.hex_maps import hex_model_distribution_plot, hexes_plots_n, hybrid_cluster_metrics_maps_n
 
 RU_LABELS = {
-    "h_n": "скрытый фильтр (h_n)",
-    "c_n": "фильтр состояния (c_n)",
+    "h_n": "скрытое состояние h",
+    "c_n": "состояние ячейки c",
     "evaporation": "испарение (GLEAM)",
-    "swe": "влагозапас снега (ERA5-Land)",
+    "swe": "запас воды в снежном покрове (SWE; ERA5-Land)",
     "snow_depth": "высота снежного покрова (ERA5-Land)",
-    "subsurface": "грунтовый сток (ERA5-Land)",
+    "subsurface": "подповерхностный сток (ERA5-Land)",
     "inactive": "неактивная ячейка",
     "evaporation_pos": "испарение (+)",
     "evaporation_neg": "испарение (−)",
-    "swe_pos": "влагозапас снега (+)",
-    "swe_neg": "влагозапас снега (−)",
+    "swe_pos": "запас воды в снежном покрове (+)",
+    "swe_neg": "запас воды в снежном покрове (−)",
     "snow_depth_pos": "высота снежного покрова (+)",
     "snow_depth_neg": "высота снежного покрова (−)",
-    "subsurface_pos": "грунтовый сток (+)",
-    "subsurface_neg": "грунтовый сток (−)",
+    "subsurface_pos": "подповерхностный сток (+)",
+    "subsurface_neg": "подповерхностный сток (−)",
 }
 
 GROUP_RU_SHORT = {
-    "evaporation_pos": "испар. (+)",
-    "evaporation_neg": "испар. (−)",
-    "swe_pos": "СВЭ (+)",
-    "swe_neg": "СВЭ (−)",
-    "snow_depth_pos": "снег (+)",
-    "snow_depth_neg": "снег (−)",
-    "subsurface_pos": "грунт. (+)",
-    "subsurface_neg": "грунт. (−)",
-    "inactive": "неактив.",
+    "evaporation_pos": "испарение (+)",
+    "evaporation_neg": "испарение (−)",
+    "swe_pos": "SWE (+)",
+    "swe_neg": "SWE (−)",
+    "snow_depth_pos": "высота снежного\nпокрова (+)",
+    "snow_depth_neg": "высота снежного\nпокрова (−)",
+    "subsurface_pos": "подповерхностный\nсток (+)",
+    "subsurface_neg": "подповерхностный\nсток (−)",
+    "inactive": "неактивные",
 }
 
 FIGURE_DPI = 200
@@ -92,10 +92,12 @@ def build_process_colors() -> dict[str, str]:
 
 
 def process_ru_name(param_key: str) -> str:
+    """Return the Russian display name for a process key."""
     return RU_LABELS.get(param_key, param_key)
 
 
 def group_ru_label(group: str) -> str:
+    """Return the Russian display label for a signed process group."""
     return GROUP_RU_SHORT.get(group, group.replace("_", " "))
 
 
@@ -175,10 +177,10 @@ def plot_process_correlation_hex_maps(
         basemap_alpha=0.85,
         with_histogram=True,
         title_text=[
-            f"|r| для скрытого фильтра и {param_ru},\nмедиана = {median_abs_h:.2f}",
-            f"|r| для фильтра состояния и {param_ru},\nмедиана = {median_abs_c:.2f}",
-            f"Знаковый r (h_n) и {param_ru},\nмедиана = {median_signed_h:.2f}",
-            f"Знаковый r (c_n) и {param_ru},\nмедиана = {median_signed_c:.2f}",
+            f"Максимум |r|, состояние h\n{param_ru}; медиана = {median_abs_h:.2f}",
+            f"Максимум |r|, состояние c\n{param_ru}; медиана = {median_abs_c:.2f}",
+            f"Знаковый r выбранной компоненты h\n{param_ru}; медиана = {median_signed_h:.2f}",
+            f"Знаковый r выбранной компоненты c\n{param_ru}; медиана = {median_signed_c:.2f}",
         ],
     )
 
@@ -215,8 +217,8 @@ def plot_cell_assignment_grid(
 
     ax.set_xticks(range(0, grid_size, 2))
     ax.set_yticks(range(0, grid_size, 2))
-    ax.set_xlabel("Столбец ячейки", fontsize=12)
-    ax.set_ylabel("Строка ячейки", fontsize=12)
+    ax.set_xlabel("Столбец условной матрицы индексов", fontsize=12)
+    ax.set_ylabel("Строка условной матрицы индексов", fontsize=12)
     ax.set_title(title, fontsize=14)
 
     legend_elements = [
@@ -224,13 +226,15 @@ def plot_cell_assignment_grid(
         for group, color in process_colors.items()
         if group in cell_assignment_df["primary_group"].values
     ]
-    ax.legend(
+    fig.legend(
         handles=legend_elements,
-        loc="center left",
-        bbox_to_anchor=(1.02, 0.5),
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.02),
+        ncol=min(5, len(legend_elements)),
+        frameon=False,
         fontsize=10,
     )
-    plt.tight_layout()
+    fig.tight_layout(rect=(0, 0.12, 1, 1))
     return fig
 
 
@@ -250,8 +254,8 @@ def plot_hn_cn_comparison_grid(
         axes,
         [h_cell_assignment, c_cell_assignment],
         [
-            f"{RU_LABELS['h_n']}\nкратковременная память",
-            f"{RU_LABELS['c_n']}\nдолговременная память",
+            RU_LABELS["h_n"],
+            RU_LABELS["c_n"],
         ],
         strict=True,
     ):
@@ -268,19 +272,21 @@ def plot_hn_cn_comparison_grid(
             ax.axhline(i - 0.5, color="white", linewidth=0.5)
             ax.axvline(i - 0.5, color="white", linewidth=0.5)
         ax.set_title(title, fontsize=14)
-        ax.set_xlabel("Столбец ячейки")
-        ax.set_ylabel("Строка ячейки")
+        ax.set_xlabel("Столбец условной матрицы индексов")
+        ax.set_ylabel("Строка условной матрицы индексов")
 
     legend_elements = [
         Patch(facecolor=color, label=group_ru_label(group)) for group, color in process_colors.items()
     ]
     fig.legend(
         handles=legend_elements,
-        loc="center right",
-        bbox_to_anchor=(1.06, 0.5),
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.02),
+        ncol=min(5, len(legend_elements)),
+        frameon=False,
         fontsize=10,
     )
-    plt.tight_layout()
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
     return fig
 
 
@@ -310,7 +316,7 @@ def plot_dominant_process_hex_map(
     color_list = [process_colors[g] for g in present_groups]
     color_list.append(process_colors.get("inactive", "#95a5a6"))
 
-    return hex_model_distribution_plot(
+    figure, axis, hex_grid, category_counts = hex_model_distribution_plot(
         watersheds=plot_gdf,
         basemap_data=basemap_data,
         model_col="dominant_group_ru",
@@ -319,13 +325,27 @@ def plot_dominant_process_hex_map(
         target_ws_per_hex=6.0,
         min_overlap_share=0.15,
         figsize=figsize,
-        with_histogram=True,
-        legend_cols=2,
+        with_histogram=False,
+        legend_show=False,
         title=(
-            "Доминирующий метеопроцесс в скрытом фильтре (h_n), гексагональная агрегация\n"
-            "(нормализация Z-score; знак процесса: (+)/ (−))"
+            "Категория максимальной стандартизированной корреляции состояния h\n"
+            "(описательная постселекционная классификация; знак r: (+)/(−))"
         ),
     )
+    legend_handles = [
+        Patch(facecolor=color, edgecolor="black", linewidth=0.5, label=label)
+        for label, color in zip(model_dict, color_list, strict=True)
+    ]
+    figure.legend(
+        handles=legend_handles,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.02),
+        ncol=min(5, len(legend_handles)),
+        frameon=False,
+        fontsize=9,
+    )
+    figure.subplots_adjust(right=0.98, bottom=0.16)
+    return figure, axis, hex_grid, category_counts
 
 
 def plot_cell_meteo_exemplars(
@@ -334,13 +354,20 @@ def plot_cell_meteo_exemplars(
     h_states_all: np.ndarray,
     state_gauge_ids: list[str],
     load_meteo_fn: Callable[[str, str], np.ndarray],
+    date_index: pd.DatetimeIndex,
     *,
     n_samples: int = 6,
     pool_size: int = 420,
     random_state: int = 42,
-    figsize: tuple[float, float] = (25, 15),
+    figsize: tuple[float, float] = (18, 20),
 ) -> plt.Figure:
     """Dual-panel time series: best h_n cell vs meteo for exemplar gauges."""
+    if len(date_index) != h_states_all.shape[1]:
+        raise ValueError(
+            f"date_index length ({len(date_index)}) must match state timesteps "
+            f"({h_states_all.shape[1]})."
+        )
+
     param_ru = process_ru_name(param_key)
     gauge_r = h_corr.abs().max(axis=1).dropna()
     sample_ids = (
@@ -350,42 +377,42 @@ def plot_cell_meteo_exemplars(
         .index.tolist()
     )
 
-    date_range = pd.date_range("2019-01-01", "2020-12-31", freq="D")
-    cell_axs = [0, 1, 2, 6, 7, 8]
-    meteo_axs = [3, 4, 5, 9, 10, 11]
+    cell_axs = [0, 1, 4, 5, 8, 9]
+    meteo_axs = [2, 3, 6, 7, 10, 11]
 
     fig = plt.figure(figsize=figsize)
-    gs = gridspec.GridSpec(4, 3)
-    axs = [fig.add_subplot(gs[i, j]) for i in range(4) for j in range(3)]
+    gs = gridspec.GridSpec(6, 2)
+    axs = [fig.add_subplot(gs[i, j]) for i in range(6) for j in range(2)]
 
     for gauge_id, cell_i, meteo_j in zip(sample_ids, cell_axs, meteo_axs, strict=False):
         gauge_idx = state_gauge_ids.index(str(gauge_id))
         best_cell = int(h_corr.loc[gauge_id].abs().idxmax())
         cell_data = h_states_all[gauge_idx, :, best_cell]
         meteo_data = load_meteo_fn(str(gauge_id), param_key)
-        min_len = min(len(cell_data), len(meteo_data), len(date_range))
-        dr = date_range[:min_len]
-        cell_data = cell_data[:min_len]
-        meteo_data = meteo_data[:min_len]
+        if len(meteo_data) != len(date_index):
+            raise ValueError(
+                f"Meteo series for gauge {gauge_id} has {len(meteo_data)} values; "
+                f"expected {len(date_index)}."
+            )
         r_val = float(h_corr.loc[gauge_id, best_cell])
 
-        axs[cell_i].plot(dr, cell_data, color="#c0392b", linewidth=0.8)
-        axs[cell_i].set_ylabel(f"Ячейка {best_cell}", fontsize=10)
+        axs[cell_i].plot(date_index, cell_data, color="#c0392b", linewidth=0.8)
+        axs[cell_i].set_ylabel(f"Компонента h № {best_cell + 1}", fontsize=13)
         axs[cell_i].set_title(
-            f"Корреляция ячейки скрытого фильтра и {param_ru.split(' (')[0]} "
-            f"для поста {gauge_id}, r={r_val:.2f}",
-            fontsize=11,
+            f"Пост {gauge_id}: постселекционная компонента h № {best_cell + 1}, "
+            f"r={r_val:.2f}",
+            fontsize=15,
         )
-        axs[cell_i].set_xlim(pd.Timestamp("2019-01-01"), pd.Timestamp("2021-01-01"))
+        axs[cell_i].set_xlim(date_index[0], date_index[-1])
         axs[cell_i].grid(False)
 
-        axs[meteo_j].plot(dr, meteo_data, color="#2980b9", linewidth=0.8)
-        axs[meteo_j].set_ylabel(param_ru, fontsize=10)
+        axs[meteo_j].plot(date_index, meteo_data, color="#2980b9", linewidth=0.8)
+        axs[meteo_j].set_ylabel(param_ru, fontsize=13)
         axs[meteo_j].set_title(
-            f"Суммарный {param_ru.split(' (')[0]} на водосборе поста {gauge_id}",
-            fontsize=11,
+            f"Пост {gauge_id}: диагностический ряд — {param_ru}",
+            fontsize=15,
         )
-        axs[meteo_j].set_xlim(pd.Timestamp("2019-01-01"), pd.Timestamp("2021-01-01"))
+        axs[meteo_j].set_xlim(date_index[0], date_index[-1])
         axs[meteo_j].grid(False)
 
     plt.tight_layout()
@@ -417,20 +444,25 @@ def plot_hypothesis_bars(hypothesis_df: pd.DataFrame) -> plt.Figure:
         alpha=0.85,
     )
 
-    for i, row in hypothesis_df.iterrows():
-        if row["Matches Hypothesis"]:
-            ax.axvspan(i - 0.5, i + 0.5, color=palette[2], alpha=0.08)
-
     ax.set_xticks(x)
     ax.set_xticklabels(process_labels, rotation=15, ha="right", fontsize=10)
-    ax.set_ylabel("Среднее |r| по ячейкам", fontsize=12)
+    ax.set_ylabel("A(p): средний модуль межбассейнового среднего r", fontsize=12)
     ax.set_title(
-        "Проверка гипотезы: специализация h_n и c_n по временным масштабам процессов",
+        "Средний модуль корреляции по всем 256 компонентам состояний h и c",
         fontsize=13,
     )
-    ax.legend(fontsize=11)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(
+        handles=handles,
+        labels=labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.02),
+        ncol=2,
+        frameon=False,
+        fontsize=11,
+    )
     ax.grid(axis="y", alpha=0.3)
-    plt.tight_layout()
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
     return fig
 
 
@@ -438,6 +470,8 @@ def _modal_group(series: pd.Series) -> str:
     modes = series.mode()
     if modes.empty:
         return "inactive"
+    if len(modes) > 1:
+        return AMBIGUOUS_HEX_LABEL
     return str(modes.iloc[0])
 
 
@@ -474,7 +508,7 @@ def build_hybrid_cluster_process_summary(
     *,
     gauge_signed_max_r: pd.DataFrame | None = None,
 ) -> dict[str, pd.DataFrame | pd.Series]:
-    """Summarize dominant LSTM process assignments within hybrid clusters."""
+    """Summarize dominant LSTM process assignments within operational strata."""
     cluster_process = h_gauge_dominant.copy()
     cluster_process["hybrid_cluster"] = hybrid_clusters.reindex(cluster_process.index)
     cluster_process = cluster_process.dropna(subset=["hybrid_cluster"])
@@ -538,7 +572,7 @@ def prepare_hybrid_cluster_watershed_gdf(
     *,
     hybrid_col: str = "hybrid_class",
 ) -> gpd.GeoDataFrame:
-    """Attach hybrid class and cluster-level summary metrics to watershed polygons."""
+    """Attach operational stratum and stratum-level metrics to watershed polygons."""
     ws_hybrid = ws[["geometry"]].copy()
     ws_hybrid[hybrid_col] = ws_hybrid.index.map(hybrid_clusters)
     ws_hybrid = ws_hybrid.dropna(subset=[hybrid_col])
@@ -554,7 +588,7 @@ def dissolve_hybrid_cluster_regions(
     hybrid_col: str = "hybrid_class",
     value_cols: list[str] | None = None,
 ) -> gpd.GeoDataFrame:
-    """Merge watershed polygons into one region per hybrid cluster."""
+    """Merge watershed polygons into one region per operational stratum."""
     if hybrid_col not in ws_hybrid.columns:
         raise KeyError(f"Column '{hybrid_col}' not found in watershed GeoDataFrame.")
 
@@ -671,7 +705,7 @@ def plot_hybrid_cluster_modal_process_map(
     rus_extent: tuple[float, float, float, float] = (50, 140, 32, 90),
     basemap_alpha: float = 0.85,
 ) -> plt.Figure:
-    """Map modal dominant LSTM process per hybrid cluster (dissolved regions)."""
+    """Map modal dominant LSTM process per operational stratum."""
     from src.plots.styling_utils import get_russia_projection
 
     aea_crs = get_russia_projection()
@@ -687,7 +721,9 @@ def plot_hybrid_cluster_modal_process_map(
 
     signed_groups = [g for g in PROCESS_GROUP_ORDER if g != "inactive"]
     modal_colors = {group_ru_label(g): process_colors[g] for g in signed_groups}
+    modal_colors[AMBIGUOUS_HEX_LABEL] = "#f1c40f"
     full_legend_order = [group_ru_label(g) for g in signed_groups]
+    full_legend_order.append(AMBIGUOUS_HEX_LABEL)
 
     legend_handles = _plot_dissolved_cluster_panel(
         ax,
@@ -697,13 +733,13 @@ def plot_hybrid_cluster_modal_process_map(
         basemap_proj=basemap_proj,
         basemap_crs=aea_proj4,
         basemap_alpha=basemap_alpha,
-        title="Модальный доминирующий метеопроцесс (h_n) по гибридным кластерам",
-        with_histogram=True,
-        legend_cols=4,
+        title="Модальная категория максимальной корреляции h по операционным стратам",
+        with_histogram=False,
+        legend_cols=5,
         legend_order=full_legend_order,
     )
 
-    n_legend_cols = min(4, max(1, len(legend_handles)))
+    n_legend_cols = min(5, max(1, len(legend_handles)))
     fig.legend(
         handles=legend_handles,
         loc="lower center",
@@ -724,12 +760,12 @@ def plot_hybrid_cluster_sign_tendency_maps_n(
     figsize: tuple[float, float] = (15, 10),
     basemap_alpha: float = 0.85,
 ) -> tuple[plt.Figure, pd.DataFrame]:
-    """2×2 maps of cluster-median signed max |r| per process family (h_n)."""
+    """2×2 maps of stratum-median signed max |r| per process family (h_n)."""
     metric_cols = [f"{param}_median_signed_r" for param in BASE_PROCESSES]
     title_text = [
         (
             f"Медианный знаковый r (h_n) и {process_ru_name(param)},\n"
-            f"медиана по кластерам = {ws_dissolved[f'{param}_median_signed_r'].median():.2f}"
+            f"медиана по стратам = {ws_dissolved[f'{param}_median_signed_r'].median():.2f}"
         )
         for param in BASE_PROCESSES
     ]
@@ -763,7 +799,7 @@ def plot_hybrid_cluster_process_stacked_bars(
     *,
     figsize: tuple[float, float] = (14, 10),
 ) -> plt.Figure:
-    """Stacked bar chart of dominant process shares within each hybrid cluster."""
+    """Stacked bar chart of dominant process shares within each operational stratum."""
     plot_df = crosstab_pct.copy()
     if "All" in plot_df.index:
         plot_df = plot_df.drop("All")
@@ -772,7 +808,7 @@ def plot_hybrid_cluster_process_stacked_bars(
 
     group_cols = [g for g in PROCESS_GROUP_ORDER if g in plot_df.columns]
     plot_df = plot_df[group_cols]
-    plot_df = plot_df.loc[plot_df.sum(axis=1).sort_values(ascending=False).index]
+    plot_df = plot_df.sort_index()
 
     fig, ax = plt.subplots(figsize=figsize)
     x = np.arange(len(plot_df))
@@ -793,22 +829,26 @@ def plot_hybrid_cluster_process_stacked_bars(
 
     ax.set_xticks(x)
     ax.set_xticklabels(plot_df.index.astype(str), rotation=45, ha="right", fontsize=9)
-    ax.set_ylabel("Доля постов в кластере, %", fontsize=12)
-    ax.set_xlabel("Гибридный кластер", fontsize=12)
+    ax.set_ylabel("Доля постов в страте, %", fontsize=12)
+    ax.set_xlabel("Операционная страта", fontsize=12)
     ax.set_title(
-        "Доминирующий метеопроцесс в скрытом фильтре (h_n) по гибридным кластерам\n"
-        "Доля постов внутри каждого кластера, %",
+        "Категории максимальной корреляции состояния h по операционным стратам\n"
+        "Описательные доли постов внутри каждой страты, %",
         fontsize=13,
     )
     ax.set_ylim(0, 100)
-    ax.legend(
-        loc="center left",
-        bbox_to_anchor=(1.02, 0.5),
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(
+        handles=handles,
+        labels=labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.02),
         fontsize=9,
-        ncol=1,
+        ncol=min(5, len(handles)),
+        frameon=False,
     )
     ax.grid(axis="y", alpha=0.25)
-    plt.tight_layout()
+    fig.tight_layout(rect=(0, 0.11, 1, 1))
     return fig
 
 
@@ -818,7 +858,7 @@ def plot_cluster_process_heatmap(
     *,
     figsize: tuple[float, float] = (16, 12),
 ) -> plt.Figure:
-    """Heatmap of dominant process proportions within hybrid clusters."""
+    """Heatmap of dominant process proportions within operational strata."""
     col_labels = [group_ru_label(c) for c in crosstab_pct.columns]
     fig, ax = plt.subplots(figsize=figsize)
     sns.heatmap(
@@ -828,13 +868,13 @@ def plot_cluster_process_heatmap(
         cmap="YlOrRd",
         ax=ax,
         xticklabels=col_labels,
-        cbar_kws={"label": "Доля в кластере, %"},
+        cbar_kws={"label": "Доля в страте, %"},
     )
-    ax.set_xlabel("Доминирующий метеопроцесс", fontsize=12)
-    ax.set_ylabel("Гибридный кластер", fontsize=12)
+    ax.set_xlabel("Категория максимальной корреляции", fontsize=12)
+    ax.set_ylabel("Операционная страта", fontsize=12)
     ax.set_title(
-        "Доминирующий метеопроцесс в скрытом фильтре (h_n) по гибридным кластерам\n"
-        "Доля постов внутри каждого кластера, %",
+        "Категории максимальной корреляции состояния h по операционным стратам\n"
+        "Описательные доли постов внутри каждой страты, %",
         fontsize=14,
     )
     plt.tight_layout()
