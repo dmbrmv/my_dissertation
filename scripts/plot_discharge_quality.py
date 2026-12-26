@@ -1,12 +1,10 @@
-"""Plot six-criterion annual discharge-quality grades and the 2008–2020 modal grade.
-
-Run after scripts.assess_discharge_quality, for example:
+"""Display annual and modal discharge grades on the dissertation's NSE grids.
 
     pixi run --frozen python -m scripts.plot_discharge_quality \
         --data data --input data/derived/discharge_quality_six --output figures/discharge_quality_six
 
-Nearby symbols are separated at print scale. The same layout is used for
-every year. No grades are combined across gauges or averaged spatially.
+The colour shows the most severe available grade in a cell. Missing-data statuses
+appear only where no gauge is graded. Bars count gauges, not hexagons.
 """
 
 import argparse
@@ -19,13 +17,12 @@ from matplotlib.colors import BoundaryNorm, ListedColormap
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.spatial import cKDTree
 
-from src.plots.maps import _plot_basemap, _plot_points
-from src.plots.styling_utils import get_russia_projection
+from src.plots.hex_maps import hexes_plots_n
 
-COLORS = {"A": "#83C5A3", "B": "#F7E8A4", "C": "#E8A2A2", "gap": "#ffffff", "ref": "#98bfea"}
-LABELS = {"gap": "Пропуски", "ref": "Мало опорных лет"}
+COLORS = {"A": "#45AD81", "B": "#FFCE54", "C": "#D94542", "gap": "#ffffff", "ref": "#74B6EA"}
+LABELS = {"gap": "Пропуски", "ref": "Мало\nопорных лет"}
+PRIORITY = {"ref": -2, "gap": -1, "A": 0, "B": 1, "C": 2}
 
 
 def read_classes(folder: Path) -> pd.DataFrame:
@@ -54,35 +51,13 @@ def read_classes(folder: Path) -> pd.DataFrame:
     return years.join(period["sample"]).assign(period=mode)
 
 
-def separate_symbols(points: np.ndarray, distance: float) -> np.ndarray:
-    """Move colliding pairs apart symmetrically, retaining native map coordinates elsewhere."""
-    pos = points.copy()
-    for _ in range(1200):
-        i, j = cKDTree(pos).query_pairs(distance, output_type="ndarray").T
-        if not len(i):
-            break
-        diff = pos[i] - pos[j]
-        length = np.linalg.norm(diff, axis=1)
-        if length.min() == 0:
-            raise ValueError("Coincident gauge coordinates")
-        if length.min() >= distance * 0.9999:
-            break
-        delta = diff * ((distance / length - 1) * 0.48)[:, None]
-        np.add.at(pos, i, delta)
-        np.add.at(pos, j, -delta)
-    if np.linalg.norm(pos - points, axis=1).max() >= 3 * distance or cKDTree(pos).query_pairs(
-        distance * 0.999
-    ):
-        raise ValueError("Check symbol overlap or excessive displacement")
-    return pos
-
-
 def legend(fig, left, bottom, width, height, counts, palette, single, limit):
     """Align the frequency bars with the categorical colour key."""
     n = len(counts)
     x = left + width * 0.089
+    bottom += (0.157 if single else 0.074) / height
     w = width * 0.848
-    ax = fig.add_axes([x, bottom + 0.306 / height, w, 0.375 / height])
+    ax = fig.add_axes([x, bottom + 0.216 / height, w, 0.375 / height])
     ax.bar(
         np.arange(n),
         list(counts.values()),
@@ -92,118 +67,116 @@ def legend(fig, left, bottom, width, height, counts, palette, single, limit):
         linewidth=0.28,
     )
     for i, count in enumerate(counts.values()):
-        ax.text(i, count, str(count), ha="center", va="bottom", fontsize=11.5 if single else 13)
-    ax.set(xlim=(-0.5, n - 0.5), ylim=(0, limit * 1.25))
+        ax.text(i, count, str(count), ha="center", va="bottom", fontsize=10.5 if single else 8.6)
+    ax.set(xlim=(-0.5, n - 0.5), ylim=(0, limit * 1.5))
     ax.axis("off")
-    key = fig.add_axes([x, bottom + 0.23 / height, w, 0.075 / height])
+    key = fig.add_axes([x, bottom + 0.142 / height, w, 0.07 / height])
     norm = BoundaryNorm(np.arange(n + 1), n, clip=True)
     cb = fig.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap=palette), cax=key, orientation="horizontal")
-    key.set_xticks(np.arange(n) + 0.5, [LABELS.get(c, c) for c in counts])
-    font_size = (11.5 if n == 3 else 10.1) if single else (13 if n == 3 else 10)
+    key.set_xticks(
+        np.arange(n) + 0.5,
+        [LABELS.get(c, c).replace("\n", " ") if single else LABELS.get(c, c) for c in counts],
+    )
+    font_size = (11 if n == 3 else 10) if single else (9 if n == 3 else 7.2)
     key.tick_params(axis="x", labelsize=font_size, length=0, pad=1, width=0.4)
     cb.outline.set_linewidth(0.35)
 
 
-def render(points, base, projection, output):
-    """Write a period map and four annual panels with the same gauge coordinates."""
-    n = len(points)
-    xy = np.c_[points.geometry.x, points.geometry.y]
-    x0, y0, x1, y1 = base.total_bounds + [-50000, -70000, 50000, 20000]
-    width = 6.38
-    mapw = width - 0.04
-    maph = mapw * (y1 - y0) / (x1 - x0)
-    size = 5 if n == 991 else 8
-    outline = 0.18
-    spacing = (np.sqrt(size) + outline + 0.09) * (x1 - x0) / (72 * mapw)
-    coords = separate_symbols(xy, spacing)
-    if not np.all((coords > [x0, y0]) & (coords < [x1, y1])):
-        raise ValueError("Gauge outside the basemap")
-    panel = points.set_geometry(gpd.points_from_xy(*coords.T, crs=projection.proj4_init))
-    for single in [True, False]:
-        keys = ["period"] if single else [2017, 2018, 2019, 2020]
-        stem = f"ABC_{n}_" + ("2008-2020" if single else "2017-2020")
-        columns = 1 if single else 2
-        panelh = maph + 0.76 + (0.03 if single else 0.36)
-        height = panelh * columns
-        fig = plt.figure(figsize=(width * columns, height))
+def render(grades, basemap, geo, output):
+    """Use the same watershed centroids and hex sizes as the MSWEP maps."""
+    size = len(grades)
+    path = geo / ("russia_50k_ws.gpkg" if size == 991 else "partial_ws.gpkg")
+    ws = gpd.read_file(path, columns=["gauge_id"])
+    ws["gauge_id"] = ws["gauge_id"].astype(str)
+    ws = ws.set_index("gauge_id", verify_integrity=True)
+    if not grades.index.isin(ws.index).all():
+        raise ValueError(f"Missing catchments in {path}")
+    # Keep every reference polygon when selecting grid extent and radius.
+    cols = ["period", "2017", "2018", "2019", "2020"]
+    values = grades.rename(columns=str)[cols]
+    numeric = values.apply(lambda c: c.map(PRIORITY))
+    if numeric.isna().any().any():
+        raise ValueError("Missing or invalid class")
+    joined = ws.join(numeric)
+    palette = ListedColormap([COLORS[c] for c in PRIORITY])
+    for single in (True, False):
+        keys = cols[:1] if single else cols[1:]
+        stem = f"ABC_{size}_" + ("2008-2020" if single else "2017-2020")
+        side = 1 if single else 2
+        width, height = (6.38, 4.25) if single else (6.82, 4.89)
+        fig, grids, radius, _ = hexes_plots_n(
+            watersheds=joined,
+            basemap_data=basemap,
+            metric_cols=keys,
+            label_list=[""] * len(keys),
+            nrows=side,
+            ncols=side,
+            target_ws_per_hex=6.0,
+            basemap_alpha=0.85,
+            with_histogram=False,
+            agg="max",
+            area_weighted=False,
+            min_overlap_share=0.15,
+            list_of_limits=[-2.5, -1.5, -0.5, 0.5, 1.5, 2.5],
+            cmap_name=palette,
+            figsize=(width, height),
+        )
+        for extra in fig.axes[len(keys) :]:
+            extra.remove()
         order = list("ABC")
-        if n == 303:
+        if size == 303:
             order += ["ref"] if single else ["gap", "ref"]
-        palette = ListedColormap([COLORS[c] for c in order])
-        # Match the frequency scale across years, rounding up to the nearest ten.
-        limit = max(panel[key].value_counts().max() for key in keys)
-        if not single:
-            limit = (limit + 9) // 10 * 10
-        for i, col in enumerate(keys):
-            x = (i % 2) / columns
-            y = (columns - 1 - i // 2) / columns
-            ax = fig.add_axes(
+        scale = ListedColormap([COLORS[c] for c in order])
+        limit = max(values[k].value_counts().max() for k in keys)
+        bounds = basemap.to_crs(grids[keys[0]].crs).total_bounds + [-70000, -70000, 70000, 50000]
+        for i, k in enumerate(keys):
+            occupied = grids[k].loc[grids[k]["count"] > 0]
+            if occupied["count"].sum() != size or not occupied[f"max_{k}"].isin(PRIORITY.values()).all():
+                raise ValueError(f"Invalid grid totals for {size}, {k}")
+            ax = fig.axes[i]
+            left, bottom = (i % side) / side, 1 - (i // side + 1) / side
+            pad = 0.005
+            top = 0.02 if single else 0.205
+            ax.set_position(
                 [
-                    x + 0.02 / (width * columns),
-                    y + 0.737 / height,
-                    mapw / (width * columns),
-                    maph / height,
-                ],
-                projection=projection,
+                    left + pad,
+                    bottom + (0.695 if single else 0.602) / height,
+                    1 / side - 2 * pad,
+                    (height / side - (0.70 if single else 0.607) - top) / height,
+                ]
             )
-            ax.axis("off")
-            _plot_basemap(ax, base, projection.proj4_init)
-            ax.collections[0].set_linewidth(0.2)
-            ax.collections[0].set_alpha(0.81)
-            vals = panel[col]
-            counts = {c: int(vals.eq(c).sum()) for c in order}
-            if sum(counts.values()) != n:
-                raise ValueError(f"Unexpected class in {stem} / {col}")
-            shown = [c for c in order if counts[c]]
-            _plot_points(
-                ax,
-                panel,
-                col,
-                palette,
-                len(shown),
-                markers_list=["h"] * len(shown),
-                color_list=[COLORS[c] for c in shown],
-                base_marker_size=size,
-                base_linewidth=outline,
-            )
-            ax.get_legend().remove()
-            ax.set_xlim(x0, x1)
-            ax.set_ylim(y0, y1)
-            for code, coll in zip(shown, ax.collections[1:], strict=True):
-                np.testing.assert_allclose(coll.get_offsets(), coords[vals.to_numpy() == code])
-                np.testing.assert_allclose(coll.get_facecolors()[0], mpl.colors.to_rgba(COLORS[code]))
+            ax.set_xlim(bounds[0], bounds[2])
+            ax.set_ylim(bounds[1], bounds[3])
+            ax.collections[0].set_linewidth(0.16 if not single else 0.28)
+            ax.collections[0].set_rasterized(True)
+            ax.collections[1].set_linewidth(0.11 if not single else 0.20)
             if not single:
                 fig.text(
-                    x + 0.25,
-                    y + (panelh - 0.03) / height,
-                    f"{col} г.",
-                    ha="center",
+                    left + 0.25,
+                    bottom + 0.5 - 0.015 / height,
+                    k + " г.",
                     va="top",
-                    fontsize=15,
+                    ha="center",
+                    fontsize=9.6,
                 )
                 fig.text(
-                    x + 0.011,
-                    y + (panelh - 0.03) / height,
+                    left + 0.009,
+                    bottom + 0.5 - 0.015 / height,
                     "абвг"[i] + ")",
-                    ha="left",
                     va="top",
-                    fontsize=14,
+                    ha="left",
+                    fontsize=9.4,
                 )
-            margin = (0.126 if n == 991 else 0.047) if single else 0.007
+            count = values[k].value_counts().reindex(order, fill_value=0).to_dict()
+            if sum(count.values()) != size:
+                raise ValueError(f"Unexpected class for {size}, {k}")
+            margin = 0.12 if single and size == 991 else 0
             legend(
-                fig,
-                x + margin / columns,
-                y,
-                (1 - 2 * margin) / columns,
-                height,
-                counts,
-                palette,
-                single,
-                limit,
+                fig, left + margin, bottom, 1 / side - 2 * margin, height, count, scale, single, limit
             )
-            print(stem, col, counts)
-        fig.savefig(output / (stem + ".png"), dpi=520 if single else 360, facecolor="white")
-        fig.savefig(output / (stem + ".pdf"), facecolor="white")
+            print(stem, k, len(occupied), round(radius, 3), count)
+        fig.savefig(output / (stem + ".png"), dpi=520 if single else 540, facecolor="white")
+        fig.savefig(output / (stem + ".pdf"), dpi=450, facecolor="white")
         plt.close(fig)
 
 
@@ -217,16 +190,7 @@ def main():
     args = parser.parse_args()
     table = read_classes(args.input)
     geo = args.data / "geometry"
-    projection = get_russia_projection()
-    base = gpd.read_file(geo / "basemap_2023.gpkg", columns=[]).to_crs(projection.proj4_init)
-    base.geometry = base.geometry.simplify(700, preserve_topology=True)
-    gauges = gpd.read_file(geo / "russia_gauges.gpkg", columns=["gauge_id"]).to_crs(
-        projection.proj4_init
-    )
-    gauges["gauge_id"] = gauges.gauge_id.astype(str)
-    gauges = gauges.set_index("gauge_id", verify_integrity=True).loc[table.index]
-    if not gauges.geom_type.eq("Point").all() or gauges.geometry.is_empty.any():
-        raise ValueError("Expected one point per gauge")
+    base = gpd.read_file(geo / "basemap_2023.gpkg", columns=[])
     family = "Times New Roman" if "Times New Roman" in font_manager.get_font_names() else "DejaVu Serif"
     args.output.mkdir(exist_ok=True, parents=True)
     with mpl.rc_context(
@@ -240,9 +204,9 @@ def main():
     ):
         for size in (991, 303):
             render(
-                gauges.join(table).loc[table["sample"] == size].sort_index(),
+                table.loc[table["sample"] == size],
                 base,
-                projection,
+                geo,
                 args.output,
             )
 
