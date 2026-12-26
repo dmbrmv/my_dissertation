@@ -3,17 +3,20 @@
 From the project root on the dissertation data disk run:
 
     pixi run --frozen python -m scripts.assess_discharge_quality \
-        --output data/derived/discharge_quality
+        --output data/derived/discharge_quality_six
 
 Use --data for another phd_data directory and --land-mask for an ERA5-Land
 0.1° GRIB covering the basins. Only the valid-cell bitmap is read from GRIB.
 The neural input manifests identify gauging stations and verify the source
 NetCDFs. Precipitation comes solely from the archived MSWEP input series.
 
-annual.csv contains annual grades and diagnostic flags. A blank grade means
-either missing flow observations (status=gap) or fewer than five complete
-reference years (status=ref). period.csv gives the mode of the available
-grades and the number of observed days in the 1,460-day model test.
+annual.csv reports six flags. A single shape issue (constant, linear, spike)
+gives B. Two distinct shape issues, negative flow, missing rain response
+or weak snowmelt response give C. A means no issue detected by available
+checks. A blank grade means missing observations (gap) or fewer than five
+other complete, nonnegative years at the gauge in 2008–2020 (ref).
+period.csv gives the mode of the available grades and the number of
+observed days in the 1,460-day model test.
 """
 
 import argparse

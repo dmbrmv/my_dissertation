@@ -1,7 +1,8 @@
 """Observation-only A–C screening of the dissertation's 2008–2020 daily hydrographs.
 
-Grade each calendar year against complete years at that gauge in 2008–2016,
-excluding the year being graded. Models and water-level series are not inputs.
+Compare each calendar year with the other complete, nonnegative years at that
+gauge. Count each of six signs once per year, irrespective of how often it
+occurs. Neither simulated discharge nor water levels enter the screen.
 """
 
 import numpy as np
@@ -12,9 +13,9 @@ DATES = pd.date_range("2008-01-01", "2020-12-31")
 YEARS = list(range(2008, 2021))
 STOPS = [(DATES.get_loc(f"{y}-01-01"), DATES.get_loc(f"{y}-12-31") + 1) for y in YEARS]
 WINTER = np.isin(DATES.month, [11, 12, 1, 2, 3, 4])
-ORDINARY = ["constant", "linear", "low_variation", "weak_correlation"]
-CRITICAL = ["snow_failure", "rain_failure", "orphan_spike"]
-FLAGS = ORDINARY + CRITICAL
+ORDINARY = ["constant", "linear", "spike"]
+CRITICAL = ["negative", "rain", "snow"]
+FLAGS = ["negative", *ORDINARY, "rain", "snow"]
 
 
 def _snow_period(s):
@@ -69,7 +70,11 @@ def _pattern(q):
         for j in ix[ok]:
             if WINTER[j : j + width].mean() >= 0.8:
                 continue
-            straight.append((j, j + width - 1))
+            # Merge overlapping windows on a single straight segment.
+            if straight and j <= straight[-1][1]:
+                straight[-1] = (straight[-1][0], j + width - 1)
+            else:
+                straight.append((j, j + width - 1))
     return flats, straight
 
 
@@ -140,21 +145,7 @@ def _rain_events(q, p, clear, threshold, lag):
     return selected
 
 
-def _variation(q):
-    return np.ptp(np.quantile(q, [0.05, 0.95])), np.abs(np.diff(q)).mean()
-
-
-def _typical(values):
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    return np.quantile(values, [0.25, 0.5]) if len(values) >= 5 else (np.nan, np.nan)
-
-
-def _low(x, lower, median):
-    return bool(median > 0 and x < 0.5 * median and x < lower)
-
-
-def _melt_stats(q, p, t, s, per, lag):
+def _melt_stats(q, p, s, per, lag):
     if per is None:
         return None
     a, b = per
@@ -163,14 +154,7 @@ def _melt_stats(q, p, t, s, per, lag):
     w = s[a] - s[end] + p[a + 1 : end + 1].sum()
     if not (w > 0 and len(v) > 1 and np.isfinite(v).all()):
         return None
-    amp, var = _variation(v)
-    return {
-        "w": w,
-        "deg": np.maximum(t[a : end + 1], 0).sum(),
-        "amp": amp,
-        "var": var,
-        "k": v.sum() / w,
-    }
+    return {"w": w, "amp": np.ptp(np.quantile(v, [0.05, 0.95])), "k": v.sum() / w}
 
 
 def _year_stats(q, p, swe, clear):
@@ -182,49 +166,56 @@ def _year_stats(q, p, swe, clear):
         if np.isfinite(sub).all() and np.ptp(sub) > 0:
             delay = max(0, start + int(sub.argmax()) - end)
     profile = _corr_profile(q, p, clear)
-    lag = int(np.nanargmax(profile)) if np.isfinite(profile).any() else None
-    return {
-        "period": period,
-        "delay": delay,
-        "corr": profile[lag] if lag is not None else np.nan,
-        "lag": lag,
-        "wet": p[clear & (p > 0)],
-        "variation": _variation(q) if np.isfinite(q).all() else (np.nan, np.nan),
-    }
+    # Correlation only determines response timing, never a grade by itself.
+    lag = int(np.nanargmax(profile)) if np.any(profile > 0) else None
+    return {"period": period, "delay": delay, "lag": lag, "wet": p[clear & (p > 0)]}
 
 
-def _snow_check(row, current, ref, layer, p, t, swe):
+def _snow_check(row, current, ref, q, layer, p, swe):
     delays = [r["delay"] for r in ref if np.isfinite(r["delay"])]
     lag = int(np.clip(np.ceil(np.median(delays)), 14, 30)) if len(delays) >= 5 else 14
 
     def stats(r):
         sl = r["slice"]
-        return _melt_stats(layer[sl], p[sl], t[sl], swe[sl], r["period"], lag)
+        return _melt_stats(layer[sl], p[sl], swe[sl], r["period"], lag)
 
-    row.update(lag_snow=lag, snow_checked=False, snow_failure=False)
+    row["lag_snow"] = lag
+    if current["period"]:
+        start, finish = current["period"]
+        start += current["slice"].start
+        end = current["slice"].start + finish + lag
+        window = slice(start, end + 1)
+        row.update(
+            start=DATES[start].date(),
+            end=DATES[end].date(),
+            max_swe=swe[start],
+            Q_peak=q[window].max(),
+            peak_day=DATES[start + q[window].argmax()].date(),
+            depth=layer[window].sum(),
+        )
     val = stats(current)
     if not val:
         return
     hist = [m for r in ref if (m := stats(r))]
     row.update(val)
     row["snow_refs"] = len(hist)
-    for k in ("w", "deg", "amp", "var", "k"):
-        row["p25_" + k], row["med_" + k] = _typical([h[k] for h in hist])
-    metrics = ("amp", "var", "k")
-    row["snow_checked"] = len(hist) >= 5 and all(row["med_" + k] > 0 for k in metrics)
-    row["snow_failure"] = bool(
+    if len(hist) < 5:
+        return
+    for k in ("w", "amp", "k"):
+        row["med_" + k] = np.median([h[k] for h in hist])
+    row["snow_checked"] = bool(row["med_amp"] > 0 and row["med_k"] > 0)
+    row["snow"] = bool(
         row["snow_checked"]
         and val["w"] >= row["med_w"]
-        and val["deg"] > 0
-        and val["deg"] >= row["p25_deg"]
-        and all(_low(val[k], row["p25_" + k], row["med_" + k]) for k in metrics)
+        and val["amp"] < 0.5 * row["med_amp"]
+        and val["k"] < 0.5 * row["med_k"]
     )
 
 
 def _rain_check(row, current, ref, q, p, clear):
     wet = np.concatenate([r["wet"] for r in ref])
     threshold = np.quantile(wet, 0.90) if len(wet) else np.nan
-    lags = [r["lag"] for r in ref if r["corr"] > 0]
+    lags = [r["lag"] for r in ref if r["lag"] is not None]
     lag = int(np.clip(np.ceil(np.median(lags)), 1, 14)) if len(lags) >= 5 else 7
 
     def showers(r):
@@ -247,7 +238,7 @@ def _rain_check(row, current, ref, q, p, clear):
         hist_hits=rh,
         hist_yrs=yrs,
         rain_checked=check,
-        rain_failure=bool(check and 5 * hits < n and 2 * rh >= rn),
+        rain=bool(check and hits == 0 and 2 * rh >= rn),
     )
 
 
@@ -257,8 +248,10 @@ def _inputs(daily):
     q, layer, p, t, swe = (daily[k].to_numpy(dtype=float) for k in ("cms", "q", "p", "t", "swe"))
     if not np.array_equal(np.isnan(q), np.isnan(layer)):
         raise ValueError("Discharge and runoff depth must have the same gaps")
-    if any(np.isinf(x).any() or (x < 0).any() for x in (q, layer, p, swe)):
-        raise ValueError("Negative or infinite discharge, runoff depth, precipitation or SWE")
+    if np.isinf(q).any() or np.isinf(layer).any():
+        raise ValueError("Infinite discharge or runoff depth")
+    if any(np.isinf(x).any() or (x < 0).any() for x in (p, swe)):
+        raise ValueError("Negative or infinite precipitation or SWE")
     if not all(np.isfinite(x).all() for x in (p[:-1], t, swe)):
         raise ValueError("Missing forcing outside the known MSWEP endpoint")
     return q, layer, p, t, swe
@@ -273,7 +266,8 @@ def assess_gauge(gauge_id: str, daily: pd.DataFrame) -> pd.DataFrame:
     ends on 30 December 2020. A missing final day alone never excludes a year.
     """
     q, layer, p, t, swe = _inputs(daily)
-    clear = np.isfinite(q) & np.isfinite(p) & (t > 1) & (swe <= 1)
+    negative = (q < 0) | (layer < 0)
+    clear = np.isfinite(q) & ~negative & np.isfinite(p) & (t > 1) & (swe <= 1)
     flat, linear = _pattern(q)
     spikes = _spike_days(q, p, swe)
     annual = []
@@ -281,39 +275,45 @@ def assess_gauge(gauge_id: str, daily: pd.DataFrame) -> pd.DataFrame:
         end = b - int(year == 2020)
         sl = slice(a, end if year == 2020 and np.isnan(q[-1]) else b)
         info = _year_stats(q[sl], p[sl], swe[sl], clear[sl])
-        info.update(year=year, slice=sl, gaps=int(np.isnan(q[a:end]).sum()), days=end - a)
+        info.update(
+            year=year,
+            slice=sl,
+            gaps=int(np.isnan(q[a:end]).sum()),
+            days=end - a,
+            n_negative=int(negative[sl].sum()),
+        )
         annual.append(info)
     rows = []
     for info in annual:
-        ref = [r for r in annual if r["year"] <= 2016 and r is not info and not r["gaps"]]
+        ref = [r for r in annual if r is not info and not r["gaps"] and not r["n_negative"]]
+        a, b = info["slice"].start, info["slice"].stop
         row = {
             "gauge_id": gauge_id,
             "year": info["year"],
             "n_ref": len(ref),
             "q_gaps": info["gaps"],
             "n_obs": info["days"] - info["gaps"],
+            "negative": bool(info["n_negative"]),
+            "n_negative": info["n_negative"],
+            "n_constant": sum(left < b and right >= a for left, right in flat),
+            "n_linear": sum(left < b and right >= a for left, right in linear),
+            "n_spike": sum(a <= j < b for j in spikes),
+            "rain": False,
+            "snow": False,
+            "rain_checked": False,
+            "snow_checked": False,
             "grade": None,
         }
+        for flag in ORDINARY:
+            row[flag] = bool(row["n_" + flag])
         rows.append(row)
         if info["gaps"] or len(ref) < 5:
             row["status"] = "gap" if info["gaps"] else "ref"
             continue
 
-        a, b = info["slice"].start, info["slice"].stop
-        for name, spells in [("constant", flat), ("linear", linear)]:
-            row[name] = any(left < b and right >= a for left, right in spells)
-        row["orphan_spike"] = any(a <= j < b for j in spikes)
-        for pos, k in enumerate(("annual_amp", "annual_var")):
-            row[k] = info["variation"][pos]
-            row["p25_" + k], row["med_" + k] = _typical([r["variation"][pos] for r in ref])
-        row["low_variation"] = all(
-            _low(row[k], row["p25_" + k], row["med_" + k]) for k in ("annual_amp", "annual_var")
-        )
-        row["r"], row["r_lag"] = info["corr"], info["lag"]
-        row["p25_r"], row["med_r"] = _typical([r["corr"] for r in ref])
-        row["weak_correlation"] = bool(info["corr"] < 0.2 and info["corr"] < row["p25_r"])
-        _snow_check(row, info, ref, layer, p, t, swe)
-        _rain_check(row, info, ref, q, p, clear)
+        if not row["negative"]:
+            _snow_check(row, info, ref, q, layer, p, swe)
+            _rain_check(row, info, ref, q, p, clear)
         row["n_signs"] = sum(row[col] for col in ORDINARY)
         row["critical"] = sum(row[col] for col in CRITICAL)
         row["grade"] = row["status"] = grade(row["n_signs"], row["critical"])

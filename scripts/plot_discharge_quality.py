@@ -1,9 +1,9 @@
-"""Plot individual annual discharge-quality grades and the 2008–2020 modal grade.
+"""Plot six-criterion annual discharge-quality grades and the 2008–2020 modal grade.
 
 Run after scripts.assess_discharge_quality, for example:
 
     pixi run --frozen python -m scripts.plot_discharge_quality \
-        --data data --input data/derived/discharge_quality --output figures/discharge_quality
+        --data data --input data/derived/discharge_quality_six --output figures/discharge_quality_six
 
 Nearby symbols are separated at print scale. The same layout is used for
 every year. No grades are combined across gauges or averaged spatially.
@@ -212,7 +212,7 @@ def main():
     plt.switch_backend("Agg")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--input", type=Path, default=Path("data/derived/discharge_quality"))
+    parser.add_argument("--input", type=Path, default=Path("data/derived/discharge_quality_six"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     table = read_classes(args.input)
